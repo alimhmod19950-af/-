@@ -1,0 +1,1723 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Baghdad Delivery Map — خريطة توصيل بغداد</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-void: #0A0B0E;
+      --glass-surface: rgba(18, 20, 26, 0.74);
+      --glass-border: rgba(255, 255, 255, 0.08);
+      --gold: #C8A96A;
+      --gold-bright: #D4AF37;
+      --emerald: #34D399;
+      --coral: #E07A5F;
+      --amber: #FBBF24;
+      --ease-cinematic: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-void);
+      color: #F3F4F6;
+      font-family: 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
+    }
+
+    /* Glassmorphism panels */
+    .glass-panel {
+      background: var(--glass-surface);
+      backdrop-filter: blur(22px) saturate(135%);
+      -webkit-backdrop-filter: blur(22px) saturate(135%);
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    .glass-subtle {
+      background: rgba(24, 27, 35, 0.65);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+    }
+
+    /* Custom slim scrollbar */
+    .slim-scroll::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+    .slim-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .slim-scroll::-webkit-scrollbar-thumb {
+      background: rgba(200, 169, 106, 0.28);
+      border-radius: 999px;
+    }
+    .slim-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(200, 169, 106, 0.5);
+    }
+
+    /* Subtle marker pulse */
+    @keyframes branchPulse {
+      0% {
+        transform: scale(0.85);
+        opacity: 0.7;
+      }
+      70% {
+        transform: scale(2.1);
+        opacity: 0;
+      }
+      100% {
+        transform: scale(2.1);
+        opacity: 0;
+      }
+    }
+
+    .branch-pulse-ring {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: branchPulse 2.8s var(--ease-cinematic) infinite;
+    }
+
+    /* Smooth transitions */
+    .cinematic-transition {
+      transition: all 420ms var(--ease-cinematic);
+    }
+
+    /* Map SVG cursor */
+    #baghdad-map {
+      cursor: grab;
+      touch-action: none;
+    }
+    #baghdad-map.dragging {
+      cursor: grabbing;
+    }
+
+    .zone-shape {
+      cursor: pointer;
+      transition: fill-opacity 320ms var(--ease-cinematic), stroke-opacity 320ms var(--ease-cinematic), stroke-width 280ms var(--ease-cinematic), filter 320ms var(--ease-cinematic);
+    }
+
+    .branch-marker {
+      cursor: pointer;
+      transition: transform 320ms var(--ease-cinematic);
+    }
+
+    /* Floating card entrance */
+    @keyframes cardSlideUp {
+      from {
+        opacity: 0;
+        transform: translateY(18px) scale(0.98);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    .card-enter {
+      animation: cardSlideUp 380ms var(--ease-cinematic) forwards;
+    }
+
+    /* Hide scrollbar for mobile horizontal pills */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="relative select-none overflow-hidden bg-[#0A0B0E]">
+
+  <!-- Full-Screen Interactive Baghdad Map -->
+  <main id="map-viewport" class="relative w-full h-full overflow-hidden">
+    <svg
+      id="baghdad-map"
+      viewBox="0 0 1400 920"
+      class="w-full h-full block"
+      role="img"
+      aria-label="خريطة بغداد التفاعلية لفروع ومناطق التوصيل"
+    >
+      <defs>
+        <!-- Cinematic background radial vignette -->
+        <radialGradient id="bgVignette" cx="50%" cy="50%" r="65%">
+          <stop offset="0%" stop-color="#11141C" />
+          <stop offset="65%" stop-color="#0A0B0E" />
+          <stop offset="100%" stop-color="#060709" />
+        </radialGradient>
+
+        <!-- Subtle grid pattern -->
+        <pattern id="baghdadGrid" width="56" height="56" patternUnits="userSpaceOnUse">
+          <path d="M 56 0 L 0 0 0 56" fill="none" stroke="rgba(255,255,255,0.032)" stroke-width="1" />
+        </pattern>
+
+        <!-- Tigris River gradient -->
+        <linearGradient id="tigrisGrad" x1="0%" y1="0%" x2="35%" y2="100%">
+          <stop offset="0%" stop-color="#0D1926" stop-opacity="0.95" />
+          <stop offset="50%" stop-color="#122436" stop-opacity="0.92" />
+          <stop offset="100%" stop-color="#0B1520" stop-opacity="0.96" />
+        </linearGradient>
+
+        <!-- Gold glow filter -->
+        <filter id="goldGlow" x="-60%" y="-60%" width="220%" height="220%">
+          <feGaussianBlur stdDeviation="5" result="blur" />
+          <feMerge>
+            <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+
+        <!-- Soft active zone glow -->
+        <filter id="zoneGlow" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="6" result="blur" />
+          <feMerge>
+            <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+      </defs>
+
+      <!-- Camera transform container -->
+      <g id="camera-group">
+        <!-- Base canvas -->
+        <rect x="-600" y="-400" width="2600" height="1720" fill="url(#bgVignette)" />
+        <rect x="-600" y="-400" width="2600" height="1720" fill="url(#baghdadGrid)" />
+
+        <!-- Subtle Karkh / Rusafa watermarks -->
+        <g opacity="0.16" fill="#C8A96A" font-size="38" font-weight="700" letter-spacing="6">
+          <text x="360" y="455" text-anchor="middle">الكرخ</text>
+          <text x="980" y="445" text-anchor="middle">الرصافة</text>
+        </g>
+
+        <!-- Main arterial roads & ring hints -->
+        <g id="roads-layer" fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <!-- Outer Baghdad ring hint -->
+          <ellipse cx="695" cy="465" rx="560" ry="385" stroke="rgba(255,255,255,0.035)" stroke-width="2" stroke-dasharray="8 12" />
+          <!-- Muhammad Al-Qasim Highway (Rusafa) -->
+          <path d="M 885 85 C 860 250, 845 430, 835 620 C 828 730, 795 810, 750 885" stroke="rgba(255,255,255,0.08)" stroke-width="4" />
+          <!-- Palestine / Canal axis -->
+          <path d="M 960 110 C 980 270, 1020 390, 1140 460" stroke="rgba(255,255,255,0.06)" stroke-width="3" />
+          <!-- Damascus / Airport axis (Karkh) -->
+          <path d="M 120 535 C 290 520, 440 495, 625 465" stroke="rgba(255,255,255,0.075)" stroke-width="3.5" />
+          <!-- Qadisiyah / Dora expressway -->
+          <path d="M 555 520 C 540 650, 560 770, 625 890" stroke="rgba(255,255,255,0.065)" stroke-width="3" />
+        </g>
+
+        <!-- Tigris River -->
+        <g id="tigris-layer">
+          <path
+            id="tigris-river"
+            d="M 835 15 C 785 110, 735 195, 742 290 C 748 370, 662 425, 645 505 C 628 585, 725 655, 712 750 C 702 820, 650 870, 610 925"
+            fill="none"
+            stroke="url(#tigrisGrad)"
+            stroke-width="38"
+            stroke-linecap="round"
+          />
+          <path
+            d="M 835 15 C 785 110, 735 195, 742 290 C 748 370, 662 425, 645 505 C 628 585, 725 655, 712 750 C 702 820, 650 870, 610 925"
+            fill="none"
+            stroke="rgba(125, 211, 252, 0.14)"
+            stroke-width="1.5"
+            stroke-dasharray="5 9"
+          />
+          <!-- Bridges across Tigris -->
+          <g stroke="rgba(200, 169, 106, 0.35)" stroke-width="3" stroke-linecap="round">
+            <line x1="722" y1="255" x2="766" y2="262" />
+            <line x1="658" y1="382" x2="732" y2="375" />
+            <line x1="622" y1="495" x2="672" y2="508" />
+            <line x1="635" y1="605" x2="705" y2="615" />
+            <line x1="675" y1="735" x2="735" y2="742" />
+          </g>
+        </g>
+
+        <!-- Area delivery zones layer -->
+        <g id="zones-layer"></g>
+
+        <!-- Subtle area labels layer -->
+        <g id="zone-labels-layer" pointer-events="none"></g>
+
+        <!-- Branch markers layer -->
+        <g id="branches-layer"></g>
+      </g>
+    </svg>
+  </main>
+
+  <!-- Top Floating Search Capsule + Brand Pill -->
+  <header class="fixed top-4 left-1/2 -translate-x-1/2 z-30 w-[92%] max-w-[540px] flex flex-col items-center gap-2">
+    <div class="glass-panel w-full rounded-full px-3.5 py-2 flex items-center gap-2.5">
+      <!-- Brand mark -->
+      <button
+        id="reset-view-btn"
+        type="button"
+        title="إعادة ضبط الخريطة"
+        class="flex items-center gap-2 pr-1 pl-2.5 border-l border-white/10 text-right shrink-0 hover:opacity-90 transition"
+      >
+        <span class="w-2.5 h-2.5 rounded-full bg-[#C8A96A] shadow-[0_0_12px_rgba(200,169,106,0.9)]"></span>
+        <span class="text-xs font-bold tracking-wide text-[#E7D5AE] hidden sm:inline">بغداد</span>
+      </button>
+
+      <!-- Search icon -->
+      <svg class="w-4 h-4 text-neutral-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <circle cx="11" cy="11" r="7" />
+        <path d="M20 20l-3.5-3.5" stroke-linecap="round" />
+      </svg>
+
+      <!-- Input -->
+      <input
+        id="search-input"
+        type="text"
+        autocomplete="off"
+        placeholder="ابحث عن منطقة أو فرع في بغداد..."
+        class="w-full bg-transparent text-sm text-neutral-100 placeholder:text-neutral-500 focus:outline-none"
+      />
+
+      <!-- Clear button -->
+      <button
+        id="clear-search-btn"
+        type="button"
+        class="hidden text-neutral-400 hover:text-white p-1 rounded-full transition"
+        aria-label="مسح البحث"
+      >
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+
+      <!-- Explicit Search Submit Button -->
+      <button
+        id="search-submit-btn"
+        type="button"
+        class="shrink-0 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#C8A96A] text-[#0A0B0E] hover:bg-[#D4AF37] active:scale-95 transition shadow-[0_0_16px_rgba(200,169,106,0.28)]"
+      >
+        بحث
+      </button>
+
+      <!-- Open Dedicated Search View Button -->
+      <button
+        id="open-search-view-btn"
+        type="button"
+        title="الانتقال إلى نافذة البحث التفصيلي"
+        class="shrink-0 px-3 py-1.5 rounded-full text-xs font-medium glass-subtle text-[#E7D5AE] hover:bg-[#C8A96A]/20 border border-[#C8A96A]/35 active:scale-95 transition hidden sm:inline-flex items-center gap-1.5"
+      >
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h10m-10 6h7" />
+        </svg>
+        نافذة البحث
+      </button>
+    </div>
+
+    <!-- Instant Dropdown Results -->
+    <div
+      id="search-results"
+      class="hidden glass-panel w-full rounded-2xl max-h-72 overflow-y-auto slim-scroll p-1.5"
+    ></div>
+  </header>
+
+  <!-- Desktop RTL Right Glass Rail (13 Branches) -->
+  <aside
+    id="desktop-rail"
+    class="hidden md:flex fixed top-4 right-4 bottom-4 z-20 flex-col glass-panel rounded-3xl w-[264px] transition-all duration-500"
+    style="transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);"
+  >
+    <!-- Rail Header -->
+    <div class="px-4 pt-4 pb-3 border-b border-white/[0.07] flex items-center justify-between">
+      <div class="rail-content">
+        <h1 class="text-sm font-bold text-white tracking-tight">فروع التوصيل</h1>
+        <p class="text-[11px] text-neutral-400 mt-0.5">11 فرعاً معتمداً في بغداد</p>
+      </div>
+      <button
+        id="toggle-rail-btn"
+        type="button"
+        title="طي أو توسيع القائمة"
+        class="glass-subtle w-8 h-8 rounded-xl flex items-center justify-center text-neutral-300 hover:text-[#C8A96A] transition"
+      >
+        <svg id="rail-chevron" class="w-4 h-4 transition-transform duration-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- Branch List -->
+    <div id="branch-list-desktop" class="flex-1 overflow-y-auto slim-scroll p-2 space-y-1"></div>
+
+    <!-- Rail Footer: Show All / Clear -->
+    <div class="p-2.5 border-t border-white/[0.07] flex items-center gap-2">
+      <button
+        id="show-all-zones-btn"
+        type="button"
+        class="rail-content w-full py-2 px-3 rounded-xl text-xs font-medium bg-white/[0.04] hover:bg-[#C8A96A]/15 text-neutral-200 hover:text-[#E7D5AE] border border-white/[0.06] transition"
+      >
+        الكل · عرض جميع المناطق
+      </button>
+    </div>
+  </aside>
+
+  <!-- Mobile Horizontal Branch Pills (Bottom) -->
+  <div class="md:hidden fixed bottom-3 left-0 right-0 z-20 px-3 pointer-events-none">
+    <div
+      id="branch-list-mobile"
+      class="pointer-events-auto flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
+    ></div>
+  </div>
+
+  <!-- Compact Legend, Tier Filters & Zoom Controls (Bottom-Right on Desktop, offset from rail) -->
+  <div
+    id="map-controls"
+    class="hidden md:flex fixed bottom-4 right-[294px] z-20 items-center gap-2 transition-all duration-500"
+    style="transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);"
+  >
+    <!-- Price Tier Filter Pills & Legend -->
+    <div id="tier-filters" class="glass-panel rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] text-neutral-300">
+      <button type="button" data-tier="all" class="tier-pill px-2.5 py-1 rounded-xl bg-[#C8A96A]/20 text-[#E7D5AE] border border-[#C8A96A]/40 transition">الكل</button>
+      <button type="button" data-tier="z1" class="tier-pill px-2.5 py-1 rounded-xl hover:bg-white/10 flex items-center gap-1.5 transition">
+        <span class="w-2 h-2 rounded-full bg-[#34D399]"></span>Z1 (1k–1.5k)
+      </button>
+      <button type="button" data-tier="z2" class="tier-pill px-2.5 py-1 rounded-xl hover:bg-white/10 flex items-center gap-1.5 transition">
+        <span class="w-2 h-2 rounded-full bg-[#C8A96A]"></span>Z2 (2k)
+      </button>
+      <button type="button" data-tier="z3" class="tier-pill px-2.5 py-1 rounded-xl hover:bg-white/10 flex items-center gap-1.5 transition">
+        <span class="w-2 h-2 rounded-full bg-[#E07A5F]"></span>Z3 (3k)
+      </button>
+    </div>
+
+    <!-- Zoom Controls -->
+    <div class="glass-panel rounded-2xl p-1 flex items-center gap-1">
+      <button id="zoom-in-btn" type="button" title="تكبير" class="w-8 h-8 rounded-xl hover:bg-white/10 flex items-center justify-center text-neutral-200 transition">+</button>
+      <button id="zoom-out-btn" type="button" title="تصغير" class="w-8 h-8 rounded-xl hover:bg-white/10 flex items-center justify-center text-neutral-200 transition">−</button>
+      <button id="zoom-reset-btn" type="button" title="إعادة ضبط" class="w-8 h-8 rounded-xl hover:bg-white/10 flex items-center justify-center text-xs text-[#C8A96A] transition">1:1</button>
+    </div>
+  </div>
+
+  <!-- Floating Area Detail Card (Bottom-Left on Desktop, Bottom Sheet on Mobile) -->
+  <section
+    id="area-card"
+    class="hidden fixed z-30 glass-panel rounded-3xl p-5 w-[calc(100%-24px)] max-w-[360px] left-3 md:left-5 bottom-16 md:bottom-5 card-enter"
+    aria-live="polite"
+  >
+    <div class="flex items-start justify-between gap-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <h2 id="card-area-name" class="text-lg font-bold text-white"></h2>
+          <span id="card-status-badge" class="text-[11px] font-medium px-2.5 py-0.5 rounded-full border"></span>
+        </div>
+        <button
+          id="card-branch-btn"
+          type="button"
+          class="mt-1 inline-flex items-center gap-1.5 text-xs text-[#C8A96A] hover:text-[#E7D5AE] transition"
+        >
+          <span class="w-1.5 h-1.5 rounded-full bg-[#C8A96A]"></span>
+          <span id="card-branch-name"></span>
+          <span class="text-[10px] opacity-75">← تحديد الفرع</span>
+        </button>
+      </div>
+      <button
+        id="close-card-btn"
+        type="button"
+        aria-label="إغلاق البطاقة"
+        class="glass-subtle w-8 h-8 rounded-full flex items-center justify-center text-neutral-400 hover:text-white transition shrink-0"
+      >
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+
+    <div class="mt-4 grid grid-cols-2 gap-2.5">
+      <div class="glass-subtle rounded-2xl p-3">
+        <div class="text-[11px] text-neutral-400">سعر التوصيل</div>
+        <div id="card-price" class="text-base font-bold mt-0.5"></div>
+      </div>
+      <div class="glass-subtle rounded-2xl p-3">
+        <div class="text-[11px] text-neutral-400">المدة التقديرية</div>
+        <div id="card-eta" class="text-base font-semibold text-neutral-100 mt-0.5"></div>
+      </div>
+    </div>
+
+    <div class="mt-3 glass-subtle rounded-2xl p-3">
+      <div class="text-[11px] text-neutral-400 mb-1">ملاحظات المنطقة</div>
+      <p id="card-notes" class="text-xs leading-relaxed text-neutral-200"></p>
+    </div>
+  </section>
+
+  <!-- Dedicated Full-Screen Search View (Replaces Map when opened) -->
+  <section
+    id="search-view-modal"
+    class="hidden fixed inset-0 z-50 bg-[#0A0B0E]/95 backdrop-blur-2xl flex flex-col overflow-y-auto slim-scroll"
+    aria-label="نافذة البحث التفصيلي عن المناطق"
+  >
+    <div class="w-full max-w-3xl mx-auto px-4 sm:px-6 py-8 sm:py-12 flex flex-col gap-6">
+      <!-- Top Bar -->
+      <div class="flex items-center justify-between gap-4">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-[#C8A96A] shadow-[0_0_12px_rgba(200,169,106,0.9)]"></span>
+            <h2 class="text-xl sm:text-2xl font-bold text-white tracking-tight">البحث عن منطقة التوصيل</h2>
+          </div>
+          <p class="text-xs sm:text-sm text-neutral-400 mt-1">اكتب اسم المنطقة لمعرفة السعر، الفرع المسؤول، المسافة التقديرية ووقت التوصيل</p>
+        </div>
+        <button
+          id="close-search-view-btn"
+          type="button"
+          class="glass-subtle px-4 py-2 rounded-full text-xs sm:text-sm font-medium text-neutral-200 hover:text-white hover:bg-white/10 border border-white/10 transition flex items-center gap-2 shrink-0"
+        >
+          <span>العودة للخريطة</span>
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Large Dedicated Search Input -->
+      <div class="glass-panel rounded-3xl p-2.5 flex items-center gap-2.5">
+        <svg class="w-5 h-5 text-[#C8A96A] mr-2 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <circle cx="11" cy="11" r="7" />
+          <path d="M20 20l-3.5-3.5" stroke-linecap="round" />
+        </svg>
+        <input
+          id="dedicated-search-input"
+          type="text"
+          autocomplete="off"
+          placeholder="مثال: الأعظمية، زيونة، شارع 60، الكرادة، بسماية..."
+          class="w-full bg-transparent text-sm sm:text-base text-white placeholder:text-neutral-500 focus:outline-none py-2"
+        />
+        <button
+          id="dedicated-search-btn"
+          type="button"
+          class="shrink-0 px-6 py-2.5 rounded-2xl text-xs sm:text-sm font-bold bg-[#C8A96A] text-[#0A0B0E] hover:bg-[#D4AF37] active:scale-95 transition shadow-[0_0_20px_rgba(200,169,106,0.3)]"
+        >
+          عرض التفاصيل
+        </button>
+      </div>
+
+      <!-- Result Details Container -->
+      <div id="dedicated-search-results" class="space-y-3"></div>
+    </div>
+  </section>
+
+  <script>
+    // =========================================================================
+    // 1. DATA: Exact 11 Branches from PDFs & Projected Baghdad Coordinates
+    // =========================================================================
+    const BOUNDS = { minLat: 33.08, maxLat: 33.43, minLng: 44.22, maxLng: 44.66 };
+    function projectCoords(lat, lng) {
+      const x = ((lng - BOUNDS.minLng) / (BOUNDS.maxLng - BOUNDS.minLng)) * 1240 + 80;
+      const y = (1 - (lat - BOUNDS.minLat) / (BOUNDS.maxLat - BOUNDS.minLat)) * 780 + 70;
+      return { x: Math.round(x), y: Math.round(y) };
+    }
+
+    const RAW_BRANCHES = [
+      { id: 'adhamiya', name: 'فرع الأعظمية', side: 'الرصافة', coords: [33.369, 44.361], status: 'متاح' },
+      { id: 'bunook', name: 'فرع البنوك', side: 'الرصافة', coords: [33.394, 44.396], status: 'متاح' },
+      { id: 'buaitha', name: 'فرع البوعيثة', side: 'الكرخ', coords: [33.249, 44.415], status: 'متاح' },
+      { id: 'hurriya', name: 'فرع الحرية', side: 'الكرخ', coords: [33.364, 44.316], status: 'متاح' },
+      { id: 'dora', name: 'فرع الدورة', side: 'الكرخ', coords: [33.268, 44.382], status: 'متاح' },
+      { id: 'shaab', name: 'فرع الشعب', side: 'الرصافة', coords: [33.399, 44.416], status: 'مزدحم' },
+      { id: 'ghadeer', name: 'فرع الغدير', side: 'الرصافة', coords: [33.338, 44.442], status: 'متاح' },
+      { id: 'ghazaliya', name: 'فرع الغزالية', side: 'الكرخ', coords: [33.347, 44.262], status: 'متاح' },
+      { id: 'bismayah', name: 'فرع بسماية', side: 'الرصافة', coords: [33.225, 44.575], status: 'متاح' },
+      { id: 'madain', name: 'فرع المدائن', side: 'الرصافة', coords: [33.112, 44.618], status: 'متاح' },
+      { id: 'jihad', name: 'فرع حي الجهاد', side: 'الكرخ', coords: [33.295, 44.298], status: 'متاح' }
+    ];
+
+    const BRANCHES = RAW_BRANCHES.map(b => {
+      const pt = projectCoords(b.coords[0], b.coords[1]);
+      return { ...b, x: pt.x, y: pt.y };
+    });
+
+    // =========================================================================
+    // SUPABASE CONFIG (ضع Project URL و anon public key الخاصين بمشروعك هنا)
+    // =========================================================================
+   const SUPABASE_CONFIG = {
+  url: 'https://mnwbmmfcrhcchutpqmhz.supabase.co',
+  anonKey: 'sb_publishable_lXFEuZx0CwftilD10gLJBQ_svq-BzIy'
+};
+
+    let BRANCHES_RUNTIME = [...BRANCHES];
+    let AREAS_RUNTIME = [];
+
+    // Helper to build compact radial zone polygons around each branch so every PDF zone is clickable & colored
+    function buildBranchAreas(branchId, entries) {
+      const branch = BRANCHES_RUNTIME.find(b => b.id === branchId) || BRANCHES.find(b => b.id === branchId);
+      const count = entries.length;
+      return entries.map((item, idx) => {
+        const tierNum = item.price <= 1500 ? 1 : item.price === 2000 ? 2 : 3;
+        const ringRadius = tierNum === 1 ? 36 : tierNum === 2 ? 68 : 102;
+        const angle = (idx / Math.max(count, 1)) * Math.PI * 2 + (branchId.length * 0.4);
+        const cx = branch.x + Math.cos(angle) * ringRadius;
+        const cy = branch.y + Math.sin(angle) * ringRadius;
+        const r = 17;
+        const pts = [0, 1, 2, 3].map(k => {
+          const a = angle + k * (Math.PI / 2) + 0.4;
+          return `${Math.round(cx + Math.cos(a) * r)},${Math.round(cy + Math.sin(a) * r)}`;
+        }).join(' ');
+
+        return {
+          id: item.id || `${branchId}-${idx}`,
+          branchId,
+          name: item.name,
+          price: Number(item.price),
+          eta: item.eta || (tierNum === 1 ? '15–25 دقيقة' : tierNum === 2 ? '25–35 دقيقة' : '35–50 دقيقة'),
+          status: item.status || 'متاح',
+          notes: item.notes || 'تغطية معتمدة ضمن نطاق الفرع.',
+          points: pts
+        };
+      });
+    }
+
+    const AREAS = [
+      ...buildBranchAreas('adhamiya', [
+        { name: 'الأعظمية (شارع الضباط)', price: 1500 },
+        { name: 'الأعظمية (شارع عمر)', price: 1500 },
+        { name: 'الأعظمية (شارع الاخطل)', price: 1500 },
+        { name: 'الأعظمية (شارع سهام المتولي)', price: 1500 },
+        { name: 'الأعظمية (شارع 20)', price: 1500 },
+        { name: 'الأعظمية (ساحة عنتر)', price: 1500 },
+        { name: 'الأعظمية (شارع المشاتل)', price: 1500 },
+        { name: 'الشماسية', price: 1500 },
+        { name: 'جامع النداء', price: 1500 },
+        { name: 'الأعظمية (الكم)', price: 1500 },
+        { name: 'راغبة خاتون', price: 1500 },
+        { name: 'شارع ابو حنيفة', price: 1500 },
+        { name: 'كورنيش الأعظمية', price: 2000 },
+        { name: 'جسر الأئمة', price: 2000 },
+        { name: 'المقبرة الملكية', price: 2000 },
+        { name: 'الوزيرية', price: 2000 },
+        { name: 'الوزيرية الصناعية', price: 2000 },
+        { name: 'شارع المغرب', price: 2000 },
+        { name: 'باب المعظم', price: 2000 },
+        { name: 'مدينة الطب', price: 2000 },
+        { name: 'صليخ (الـ600)', price: 2000 },
+        { name: 'صليخ', price: 2000 },
+        { name: 'القاهرة جهة جامع النداء', price: 2000 },
+        { name: 'القاهرة الدلفية', price: 2000 },
+        { name: 'شارع الجمهورية', price: 3000 },
+        { name: 'الشورجة', price: 3000 },
+        { name: 'الشيخ عمر', price: 3000 },
+        { name: 'السنك', price: 3000 },
+        { name: 'الكفاح', price: 3000 },
+        { name: 'باب الشرجي', price: 3000 },
+        { name: 'ساحة التحرير', price: 3000 },
+        { name: 'الكريعات', price: 3000 },
+        { name: 'حي تونس', price: 3000 },
+        { name: 'الكاظمية (منتجع العبسلي)', price: 3000 },
+        { name: 'الكاظمية (الشعبة الخامسة)', price: 3000 },
+        { name: 'الكاظمية (جهة جسر الأئمة)', price: 3000 }
+      ]),
+      ...buildBranchAreas('bunook', [
+        { name: 'البنوك (سوق الميثاق)', price: 1000 },
+        { name: 'حي اور (شارع نادي النفط)', price: 1000 },
+        { name: 'البنوك (شارع الكنيسة)', price: 1000 },
+        { name: 'الشعب (حي التجار)', price: 1000 },
+        { name: 'الشعب (حي سومر)', price: 1000 },
+        { name: 'حي اور (الـ600)', price: 1000 },
+        { name: 'حي اور (فلكة صباح الخياط)', price: 1000 },
+        { name: 'حي اور (علوة زويني)', price: 1000 },
+        { name: 'حي اور (حسينية عمار بن ياسر)', price: 1000 },
+        { name: 'الطالبية', price: 1000 },
+        { name: 'البنوك (مربع الطاقة)', price: 0, notes: 'تسعيرة 0 حسب جدول الفرع.' },
+        { name: 'البنوك (مجمع الاساتذة)', price: 0, notes: 'تسعيرة 0 حسب جدول الفرع.' },
+        { name: 'حي أور (كوفي السلطان)', price: 1000 },
+        { name: 'الحميدية', price: 2000, status: 'مزدحم', notes: 'يتم إيقاف توصيل المنطقة الساعة 6 مساءً.' },
+        { name: 'سبع قصور', price: 2000, notes: 'يتم إيقاف توصيل المنطقة الساعة 2 بعد منتصف الليل.' },
+        { name: 'مجمع الشعب', price: 2000 },
+        { name: 'حي أور (معمل الرحلات)', price: 2000 },
+        { name: 'حي اور (حي الكوفة)', price: 2000 },
+        { name: 'ام الكبر والغزلان', price: 2000 },
+        { name: 'جميلة', price: 2000 },
+        { name: 'الغرير (نهاية حي أور)', price: 2000 },
+        { name: 'حي القاهرة (نزلة جسر البنوك)', price: 2000 },
+        { name: 'شارع فلسطين (المستنصرية)', price: 2000 },
+        { name: 'شارع فلسطين (شارع الطارق)', price: 2000 },
+        { name: 'شارع فلسطين (النادي التركماني)', price: 2000 },
+        { name: 'شارع فلسطين (مثلجات نادية)', price: 2000 },
+        { name: 'شارع فلسطين (ساحة بيروت)', price: 2000 },
+        { name: 'شارع فلسطين (شارع الضلال)', price: 2000 },
+        { name: 'شارع فلسطين (كريم الندى)', price: 2000 },
+        { name: 'شارع فلسطين (حي الادريسي)', price: 2000 },
+        { name: 'شارع فلسطين (حي المهندسين)', price: 2000 },
+        { name: 'شارع فلسطين (حي النيل)', price: 2000 },
+        { name: 'مدينة الصدر (من شارع الفلاح الى قطاع 79)', price: 2000 },
+        { name: 'حي الأمانة', price: 2000 }
+      ]),
+      ...buildBranchAreas('buaitha', [
+        { name: 'مجمع السلطان 1/2/3', price: 1500 },
+        { name: 'مجمع العدل 1/2/3', price: 1500 },
+        { name: 'الهواشة', price: 1500 },
+        { name: 'مجمع بهاء المدن', price: 1500 },
+        { name: 'مجمع الحليم', price: 1500 },
+        { name: 'مجمع العيثاوي', price: 1500 },
+        { name: 'مجمع السلام', price: 1500 },
+        { name: 'مجمع الأمل', price: 1500 },
+        { name: 'البيطرة', price: 1500 },
+        { name: 'معمل الغاز', price: 1500 },
+        { name: 'الشيخ زوين', price: 1500 },
+        { name: 'المثلث الذهبي', price: 1500 },
+        { name: 'مجمع القمة', price: 1500 },
+        { name: 'مجزرة بغداد العصرية', price: 2000 },
+        { name: 'سيطرة البوعيثة (جهة الجمعية)', price: 2000 },
+        { name: 'السدة', price: 2000 },
+        { name: 'سيطرة البوعيثة (جهة سريع الدورة)', price: 2000 },
+        { name: 'جمعية خير الله', price: 2000 },
+        { name: 'كرارة', price: 2000 },
+        { name: 'عرب جبور', price: 2000, notes: 'التأكد من أقرب نقطة دالة أو هل العنوان قبل/بعد جامع الحي القيوم، أو طلب لوكيشن الزبون.' },
+        { name: 'الخمس دوانم', price: 2000 },
+        { name: 'شارع الحشد', price: 2000 },
+        { name: 'مول العراق', price: 3000 },
+        { name: 'المنطقة السابعة', price: 3000 },
+        { name: 'المنطقة الثامنة', price: 3000 },
+        { name: 'المعدات', price: 3000 },
+        { name: 'جسر الطابقين', price: 3000 }
+      ]),
+      ...buildBranchAreas('hurriya', [
+        { name: 'شارع الدور العريض', price: 1500 },
+        { name: 'دور النواب', price: 1500 },
+        { name: 'دور الضباط', price: 1500 },
+        { name: 'شارع 20', price: 1500 },
+        { name: 'حي السلام', price: 1500 },
+        { name: 'الطوبجي', price: 1500 },
+        { name: 'الدباش', price: 1500 },
+        { name: 'شارع المشجر', price: 1500 },
+        { name: 'الحرية الأولى/الثانية/الثالثة', price: 1500 },
+        { name: 'مربع البستان', price: 1500 },
+        { name: 'شارع الصحة', price: 1500 },
+        { name: 'شارع الجمعية', price: 1500 },
+        { name: 'شارع باته', price: 1500 },
+        { name: 'شارع المدارس', price: 1500 },
+        { name: 'شارع صناعي الحرية', price: 1500 },
+        { name: 'الكاظمية (شارع 60)', price: 2000 },
+        { name: 'الكاظمية (شارع المشاط)', price: 2000 },
+        { name: 'الكاظمية (شارع المحيط)', price: 2000 },
+        { name: 'الكاظمية (شارع العروبة)', price: 2000 },
+        { name: 'الكاظمية (مرقد الامام الكاظم)', price: 2000 },
+        { name: 'الكاظمية (الأنباريين)', price: 2000 },
+        { name: 'الكاظمية (شارع النواب)', price: 2000 },
+        { name: 'الكاظمية (شارع أكد)', price: 2000 },
+        { name: 'حي العدل', price: 2000 },
+        { name: 'الدولعي', price: 2000 },
+        { name: 'العلاوي', price: 3000 },
+        { name: 'الوشاش', price: 3000 },
+        { name: 'علي الصالح', price: 3000 },
+        { name: 'الأسكان', price: 3000 },
+        { name: 'العطيفية', price: 3000 },
+        { name: 'الشالجية', price: 3000 },
+        { name: 'الشيخ معروف', price: 3000 }
+      ]),
+      ...buildBranchAreas('dora', [
+        { name: 'شارع 60', price: 1500 },
+        { name: 'شارع 120', price: 1500 },
+        { name: 'شارع الصحة', price: 1500 },
+        { name: 'شارع الزيتون', price: 1500 },
+        { name: 'كلية الهادي', price: 1500 },
+        { name: 'الميكانيك', price: 1500 },
+        { name: 'حي أسيا', price: 1500 },
+        { name: 'المعامرة', price: 1500 },
+        { name: 'ابو دشير', price: 2000 },
+        { name: 'عمارات الصحة', price: 2000 },
+        { name: 'الوادي', price: 2000 },
+        { name: 'الاسكان', price: 2000 },
+        { name: 'المعلمين', price: 2000 },
+        { name: 'الشرطة', price: 2000 },
+        { name: 'الطعمة', price: 2000 },
+        { name: 'ابو طيارة', price: 2000 },
+        { name: 'كلية دجلة', price: 2000 },
+        { name: 'كلية الفارابي', price: 2000 },
+        { name: 'الجامعة التقنية الوسطى', price: 2000 },
+        { name: 'شارع نسائم النخيل', price: 2000 },
+        { name: 'زراعي العبيدي', price: 3000 },
+        { name: 'الأثوريين', price: 3000 },
+        { name: 'العدوانية', price: 3000, notes: 'يتم إيقاف توصيل المنطقة الساعة 12 بعد منتصف الليل.' },
+        { name: 'كويريش', price: 3000, notes: 'يتم إيقاف توصيل المنطقة الساعة 12 بعد منتصف الليل.' },
+        { name: 'عويريج', price: 3000, notes: 'يتم إيقاف توصيل المنطقة الساعة 12 بعد منتصف الليل.' },
+        { name: 'المهدية الأولى/الثانية/الثالثة', price: 3000 },
+        { name: 'جسر الطابقين', price: 3000 },
+        { name: 'جسر صدام', price: 3000 },
+        { name: 'هور رجب', price: 3000 },
+        { name: 'علوة الرشيد', price: 3000, notes: 'يتم إيقاف توصيل المنطقة الساعة 12 بعد منتصف الليل.' },
+        { name: 'كلية السلام', price: 3000, notes: 'يتم إيقاف توصيل المنطقة الساعة 12 بعد منتصف الليل.' },
+        { name: 'الشيخ سردي', price: 3000 }
+      ]),
+      ...buildBranchAreas('shaab', [
+        { name: 'الشعب (شارع الصحة)', price: 1000 },
+        { name: 'وصفي المضمد', price: 1000 },
+        { name: 'جامع الحق', price: 1000 },
+        { name: 'جامع الارقم', price: 1000 },
+        { name: 'شارع عدن', price: 1000 },
+        { name: 'صلاح الدين', price: 1000 },
+        { name: 'جامع الجهاد', price: 1000 },
+        { name: 'الجمعيات', price: 1000 },
+        { name: 'الجمعيات (الجامع المحترك)', price: 1000 },
+        { name: 'الجمعيات (شارع ابو هيثم)', price: 1000 },
+        { name: 'الجمعيات (السدة)', price: 1000 },
+        { name: 'الجمعيات (نهاية الفورتات)', price: 1000 },
+        { name: 'شارع المحكمة', price: 1000 },
+        { name: 'حي الجزائر', price: 1000 },
+        { name: 'الفيحاء', price: 1000 },
+        { name: 'المثلث', price: 1000 },
+        { name: 'الديوان', price: 1000 },
+        { name: 'سما بغداد', price: 1000 },
+        { name: 'زراعية', price: 1000 },
+        { name: 'حجي عادل', price: 1000 },
+        { name: 'حي البساتين', price: 2000 },
+        { name: 'سيطرة الشعب القديمة', price: 2000 },
+        { name: 'السريدات', price: 2000 },
+        { name: 'حي الشهيدين', price: 2000 },
+        { name: 'الثعالبة', price: 2000 },
+        { name: 'بوب الشام', price: 2000, notes: 'يتم إيقاف توصيل المنطقة بعد الساعة 12 منتصف الليل.' },
+        { name: 'الأصلاح / واحد حزيران', price: 2000, notes: 'يتم إيقاف توصيل المنطقة بعد الساعة 12 منتصف الليل.' },
+        { name: 'بوب الشام بعد القوس (الهزة)', price: 3000, notes: 'يتم إيقاف توصيل المنطقة بعد الساعة 12 منتصف الليل.' },
+        { name: 'فوج شمال بغداد', price: 3000, notes: 'يتم إيقاف توصيل المنطقة بعد الساعة 12 منتصف الليل.' }
+      ]),
+      ...buildBranchAreas('ghadeer', [
+        { name: 'زيونة', price: 1500 },
+        { name: 'الغدير', price: 1500 },
+        { name: 'البلديات', price: 2000 },
+        { name: 'بغداد الجديدة', price: 2000 },
+        { name: 'المشتل', price: 2000 },
+        { name: 'النعيرية', price: 2000 },
+        { name: 'مدينة الصدر (ق 1-3)', price: 2000 },
+        { name: 'الكرادة (شارع النضال)', price: 2000 },
+        { name: 'الكرادة (كمب سارة)', price: 2000 },
+        { name: 'الكرادة (42/52/62)', price: 2000 },
+        { name: 'الكرادة (شارع الصناعة)', price: 2000 },
+        { name: 'الكرادة (العرصات)', price: 2000 },
+        { name: 'الكرادة (سدة الهندية)', price: 2000 },
+        { name: 'الكرادة داخل', price: 2000 },
+        { name: 'ابو نؤاس', price: 2000 },
+        { name: 'الكرادة خارج', price: 2000 },
+        { name: 'الكرادة (شارع السعدون)', price: 2000 },
+        { name: 'الحبيبية', price: 3000 },
+        { name: 'الأورفلي', price: 3000 }
+      ]),
+      ...buildBranchAreas('ghazaliya', [
+        { name: 'الغزالية (شارع مدير الأمن / الصديق)', price: 1500 },
+        { name: 'الغزالية (شارع الزاوية)', price: 1500 },
+        { name: 'مديرية مرور الغزالية', price: 1500 },
+        { name: 'الغزالية (ام القرى)', price: 1500 },
+        { name: 'الغزالية (شارع سوق النفلة)', price: 1500 },
+        { name: 'الغزالية (شارع المشجر)', price: 1500 },
+        { name: 'الغزالية (شارع البدالة)', price: 1500 },
+        { name: 'الغزالية (شارع المركز / الضغط)', price: 2000 },
+        { name: 'الغزالية (شارع الهياكل)', price: 2000 },
+        { name: 'شارع البصرة', price: 2000 },
+        { name: 'حي الخضراء', price: 2000 },
+        { name: 'الشعلة', price: 2000 },
+        { name: 'البكرية', price: 2000 },
+        { name: 'نادي الفروسية', price: 2000 },
+        { name: 'شارع الزبير', price: 2000 },
+        { name: 'الرحمانية (شارع 60)', price: 2000 },
+        { name: 'حي الجوادين', price: 2000 },
+        { name: 'الشعلة (الدوانم)', price: 3000 },
+        { name: 'جرف الملح', price: 3000 }
+      ]),
+      ...buildBranchAreas('bismayah', [
+        { name: 'مجمع بسماية', price: 1500 },
+        { name: 'حي الوحدة', price: 3000 },
+        { name: 'مستشفى اللبناني', price: 3000 },
+        { name: 'شركة اكاي', price: 3000 },
+        { name: 'مجمع ريحانة', price: 3000, notes: 'يتم إيقاف التوصيل الساعة 2 بعد منتصف الليل.' },
+        { name: 'محطة الطاقة الكهربائية', price: 3000 },
+        { name: 'الكرزية', price: 3000 },
+        { name: 'سيد عزال', price: 3000 },
+        { name: 'تأميم', price: 3000 },
+        { name: 'فلكة سلمان', price: 3000 },
+        { name: 'حي الصناعي', price: 3000, notes: 'يتم إيقاف التوصيل الساعة 12 منتصف الليل.' },
+        { name: 'معمل الكارتون', price: 3000 },
+        { name: 'شركة الدلو', price: 3000 }
+      ]),
+      ...buildBranchAreas('madain', [
+        { name: 'شارع الامام', price: 1500 },
+        { name: 'حي الجمعية', price: 1500 },
+        { name: 'حي القادسية', price: 1500 },
+        { name: 'حي البعث', price: 1500 },
+        { name: 'حي الرشيد', price: 1500 },
+        { name: 'حي العروبة', price: 1500 },
+        { name: 'حي النضال', price: 1500 },
+        { name: 'حي الرفاق', price: 1500 },
+        { name: 'حي سومر / الشعب / السلام', price: 1500 },
+        { name: 'تصنيع المدائن', price: 1500 },
+        { name: 'شهداء المدائن', price: 1500 },
+        { name: 'حي التجارة', price: 1500 },
+        { name: 'مركز شرطة المدائن', price: 1500 },
+        { name: 'أسواق سبلاش', price: 1500 },
+        { name: 'الاحضارية', price: 1500 },
+        { name: 'حي الزلك', price: 1500 },
+        { name: 'يانزين خانة المدائن', price: 1500 },
+        { name: 'بريجان', price: 1500 },
+        { name: 'بني روما', price: 1500 },
+        { name: 'حي الصحة', price: 1500 },
+        { name: 'الباوي', price: 1500 },
+        { name: 'محمد الوسمي', price: 1500 },
+        { name: 'الدور', price: 1500 },
+        { name: 'بستان بيت مشيوة', price: 1500 },
+        { name: 'بجامل', price: 1500 },
+        { name: 'الطاك', price: 1500 },
+        { name: 'معلة', price: 3000 },
+        { name: 'الدرعية', price: 3000 },
+        { name: 'الخناسة', price: 3000 },
+        { name: 'الوردية', price: 3000 },
+        { name: 'الجعارة', price: 3000 },
+        { name: 'المشروع', price: 3000 },
+        { name: 'التويثة', price: 3000 },
+        { name: 'حي جابر', price: 3000 },
+        { name: 'جسر السلام', price: 3000 },
+        { name: 'سطيح', price: 3000 }
+      ]),
+      ...buildBranchAreas('jihad', [
+        { name: 'الشارع التجاري', price: 1500 },
+        { name: 'الأساتذة', price: 1500 },
+        { name: 'الملحانية', price: 1500 },
+        { name: 'مجمع السلام', price: 1500 },
+        { name: 'مجمع النسيم', price: 1500 },
+        { name: 'الضباط', price: 1500 },
+        { name: 'حي الفرات', price: 1500 },
+        { name: 'الأمانة', price: 1500 },
+        { name: 'المخابرات', price: 1500 },
+        { name: 'الشارقة', price: 1500 },
+        { name: 'جامعة البيان', price: 1500 },
+        { name: 'الرفاق', price: 1500 },
+        { name: 'حي الاطباء', price: 1500 },
+        { name: 'الديوان', price: 1500 },
+        { name: 'الشيشان', price: 1500 },
+        { name: 'العامرية (شارع المنظمة)', price: 2000 },
+        { name: 'العامرية (شارع العمل الشعبي)', price: 2000 },
+        { name: 'العامرية (شارع العسل)', price: 2000 },
+      { name: 'المكاسب', price: 2000, notes: 'يتم إيقاف توصيل المنطقة عند الساعة 12 بعد منتصف الليل.' }
+    ])
+  ];
+    AREAS_RUNTIME = [...AREAS];
+
+    async function loadFromSupabase() {
+      const hasConfig =
+        SUPABASE_CONFIG.url &&
+        SUPABASE_CONFIG.anonKey &&
+        !SUPABASE_CONFIG.url.includes('YOUR_SUPABASE_') &&
+        !SUPABASE_CONFIG.anonKey.includes('YOUR_SUPABASE_') &&
+        window.supabase;
+
+      if (!hasConfig) return false;
+
+      try {
+        const client = window.supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        const [branchesRes, areasRes] = await Promise.all([
+          client.from('branches').select('*'),
+          client.from('areas').select('*')
+        ]);
+
+        if (branchesRes.error || areasRes.error) {
+          console.warn('Supabase query warning:', branchesRes.error || areasRes.error);
+          return false;
+        }
+
+        if (Array.isArray(branchesRes.data) && branchesRes.data.length > 0) {
+          BRANCHES_RUNTIME = branchesRes.data.map(b => {
+            const lat = Number(b.lat);
+            const lng = Number(b.lng);
+            const pt = projectCoords(lat, lng);
+            return {
+              id: b.id,
+              name: b.name,
+              side: b.side || 'بغداد',
+              coords: [lat, lng],
+              status: b.status || 'متاح',
+              hours: b.hours || '',
+              x: pt.x,
+              y: pt.y
+            };
+          });
+        }
+
+        if (Array.isArray(areasRes.data) && areasRes.data.length > 0) {
+          const grouped = {};
+          areasRes.data.forEach(row => {
+            if (!grouped[row.branch_id]) grouped[row.branch_id] = [];
+            grouped[row.branch_id].push({
+              id: `db-${row.id}`,
+              name: row.name,
+              price: Number(row.price),
+              eta: row.eta,
+              status: row.status,
+              notes: row.notes
+            });
+          });
+
+          const rebuilt = [];
+          Object.entries(grouped).forEach(([branchId, items]) => {
+            if (BRANCHES_RUNTIME.some(b => b.id === branchId)) {
+              rebuilt.push(...buildBranchAreas(branchId, items));
+            }
+          });
+          if (rebuilt.length > 0) {
+            AREAS_RUNTIME = rebuilt;
+          }
+        }
+
+        return true;
+      } catch (err) {
+        console.warn('Supabase connection fallback:', err);
+        return false;
+      }
+    }
+
+    // =========================================================================
+    // 2. STATE & HELPERS
+    // =========================================================================
+    const state = {
+      selectedBranchId: null,
+      selectedAreaId: null,
+      tierFilter: 'all',
+      railCollapsed: false,
+      camera: { x: 0, y: 0, scale: 1 },
+      isDragging: false,
+      dragStart: { x: 0, y: 0 },
+      pointerMoved: false
+    };
+
+    function getPriceTier(price) {
+      if (price <= 1500) {
+        return { key: 'z1', label: 'Z1', color: '#34D399', textClass: 'text-[#34D399]' };
+      }
+      if (price <= 2000) {
+        return { key: 'z2', label: 'Z2', color: '#C8A96A', textClass: 'text-[#E7D5AE]' };
+      }
+      return { key: 'z3', label: 'Z3', color: '#E07A5F', textClass: 'text-[#E07A5F]' };
+    }
+
+    function getStatusStyle(status) {
+      if (status === 'متاح') {
+        return 'bg-[#34D399]/15 text-[#34D399] border-[#34D399]/30';
+      }
+      if (status === 'مزدحم') {
+        return 'bg-[#FBBF24]/15 text-[#FBBF24] border-[#FBBF24]/30';
+      }
+      return 'bg-[#E07A5F]/15 text-[#E07A5F] border-[#E07A5F]/30';
+    }
+
+    function formatIQD(amount) {
+      return `${amount.toLocaleString('ar-IQ')} د.ع`;
+    }
+
+    function getBranchById(id) {
+      return BRANCHES_RUNTIME.find(b => b.id === id);
+    }
+
+    function getPolygonCentroid(pointsStr) {
+      const pts = pointsStr.split(' ').map(p => p.split(',').map(Number));
+      const sum = pts.reduce((acc, [x, y]) => ({ x: acc.x + x, y: acc.y + y }), { x: 0, y: 0 });
+      return { x: sum.x / pts.length, y: sum.y / pts.length };
+    }
+
+    // =========================================================================
+    // 3. RENDER MAP (ZONES, LABELS, BRANCHES)
+    // =========================================================================
+    const zonesLayer = document.getElementById('zones-layer');
+    const zoneLabelsLayer = document.getElementById('zone-labels-layer');
+    const branchesLayer = document.getElementById('branches-layer');
+    const cameraGroup = document.getElementById('camera-group');
+
+    function renderMapElements() {
+      // Zones
+      zonesLayer.innerHTML = '';
+      zoneLabelsLayer.innerHTML = '';
+
+      AREAS_RUNTIME.forEach(area => {
+        const tier = getPriceTier(area.price);
+        const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+        poly.setAttribute('points', area.points);
+        poly.setAttribute('data-area-id', area.id);
+        poly.setAttribute('data-branch-id', area.branchId);
+        poly.setAttribute('class', 'zone-shape');
+        poly.setAttribute('fill', tier.color);
+        poly.setAttribute('fill-opacity', '0.12');
+        poly.setAttribute('stroke', tier.color);
+        poly.setAttribute('stroke-opacity', '0.32');
+        poly.setAttribute('stroke-width', '1.2');
+
+        poly.addEventListener('click', (e) => {
+          e.stopPropagation();
+          selectArea(area.id);
+        });
+
+        zonesLayer.appendChild(poly);
+
+        // Subtle label
+        const c = getPolygonCentroid(area.points);
+        const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        text.setAttribute('x', c.x);
+        text.setAttribute('y', c.y);
+        text.setAttribute('text-anchor', 'middle');
+        text.setAttribute('dominant-baseline', 'middle');
+        text.setAttribute('fill', '#E5E7EB');
+        text.setAttribute('font-size', '11.5');
+        text.setAttribute('font-weight', '500');
+        text.setAttribute('opacity', '0.55');
+        text.setAttribute('data-label-for', area.id);
+        text.setAttribute('data-branch-id', area.branchId);
+        text.textContent = area.name;
+        zoneLabelsLayer.appendChild(text);
+      });
+
+      // Branches
+      branchesLayer.innerHTML = '';
+      BRANCHES_RUNTIME.forEach((branch, index) => {
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('class', 'branch-marker');
+        g.setAttribute('data-branch-id', branch.id);
+        g.setAttribute('transform', `translate(${branch.x}, ${branch.y})`);
+
+        // Pulse ring
+        const pulse = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        pulse.setAttribute('r', '13');
+        pulse.setAttribute('fill', branch.status === 'متوقف' ? '#E07A5F' : '#D4AF37');
+        pulse.setAttribute('class', 'branch-pulse-ring');
+        pulse.setAttribute('style', `animation-delay: ${(index * 0.22) % 2.4}s`);
+        g.appendChild(pulse);
+
+        // Outer halo
+        const halo = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        halo.setAttribute('r', '10');
+        halo.setAttribute('fill', '#12141A');
+        halo.setAttribute('stroke', branch.status === 'متوقف' ? '#E07A5F' : '#D4AF37');
+        halo.setAttribute('stroke-width', '2');
+        halo.setAttribute('filter', 'url(#goldGlow)');
+        g.appendChild(halo);
+
+        // Center core
+        const core = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        core.setAttribute('r', '3.8');
+        core.setAttribute('fill', '#FFFFFF');
+        g.appendChild(core);
+
+        // Branch pill tag
+        const tag = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        tag.setAttribute('y', '-17');
+        tag.setAttribute('text-anchor', 'middle');
+        tag.setAttribute('fill', '#F9FAFB');
+        tag.setAttribute('font-size', '12.5');
+        tag.setAttribute('font-weight', '700');
+        tag.setAttribute('paint-order', 'stroke');
+        tag.setAttribute('stroke', '#0A0B0E');
+        tag.setAttribute('stroke-width', '4');
+        tag.setAttribute('stroke-linejoin', 'round');
+        tag.textContent = branch.name.replace('فرع ', '');
+        g.appendChild(tag);
+
+        g.addEventListener('click', (e) => {
+          e.stopPropagation();
+          selectBranch(branch.id, true);
+        });
+
+        branchesLayer.appendChild(g);
+      });
+
+      syncMapVisuals();
+    }
+
+    function syncMapVisuals() {
+      const activeBranchId = state.selectedBranchId;
+      const activeAreaId = state.selectedAreaId;
+      const tierFilter = state.tierFilter;
+
+      zonesLayer.querySelectorAll('.zone-shape').forEach(poly => {
+        const areaId = poly.getAttribute('data-area-id');
+        const branchId = poly.getAttribute('data-branch-id');
+        const area = AREAS_RUNTIME.find(a => a.id === areaId);
+        const tier = getPriceTier(area.price);
+
+        const matchesTier = tierFilter === 'all' || tier.key === tierFilter;
+        const isSelectedArea = areaId === activeAreaId;
+        const isInSelectedBranch = activeBranchId && branchId === activeBranchId;
+
+        if (!matchesTier) {
+          poly.setAttribute('fill-opacity', '0.02');
+          poly.setAttribute('stroke-opacity', '0.06');
+          poly.setAttribute('stroke-width', '0.8');
+          poly.removeAttribute('filter');
+        } else if (isSelectedArea) {
+          poly.setAttribute('fill-opacity', '0.62');
+          poly.setAttribute('stroke-opacity', '1');
+          poly.setAttribute('stroke-width', '2.6');
+          poly.setAttribute('filter', 'url(#zoneGlow)');
+        } else if (isInSelectedBranch) {
+          poly.setAttribute('fill-opacity', '0.38');
+          poly.setAttribute('stroke-opacity', '0.9');
+          poly.setAttribute('stroke-width', '1.6');
+          poly.removeAttribute('filter');
+        } else if (activeBranchId) {
+          poly.setAttribute('fill-opacity', '0.04');
+          poly.setAttribute('stroke-opacity', '0.12');
+          poly.setAttribute('stroke-width', '0.9');
+          poly.removeAttribute('filter');
+        } else {
+          poly.setAttribute('fill-opacity', '0.16');
+          poly.setAttribute('stroke-opacity', '0.42');
+          poly.setAttribute('stroke-width', '1.1');
+          poly.removeAttribute('filter');
+        }
+        poly.setAttribute('fill', tier.color);
+        poly.setAttribute('stroke', tier.color);
+      });
+
+      zoneLabelsLayer.querySelectorAll('text').forEach(txt => {
+        const areaId = txt.getAttribute('data-label-for');
+        const branchId = txt.getAttribute('data-branch-id');
+        if (areaId === activeAreaId) {
+          txt.setAttribute('opacity', '1');
+          txt.setAttribute('fill', '#FFFFFF');
+          txt.setAttribute('font-size', '13');
+        } else if (activeBranchId && branchId === activeBranchId) {
+          txt.setAttribute('opacity', '0.95');
+          txt.setAttribute('fill', '#F3F4F6');
+        } else if (activeBranchId) {
+          txt.setAttribute('opacity', '0.18');
+        } else {
+          txt.setAttribute('opacity', '0.52');
+          txt.setAttribute('fill', '#E5E7EB');
+        }
+      });
+
+      branchesLayer.querySelectorAll('.branch-marker').forEach(marker => {
+        const id = marker.getAttribute('data-branch-id');
+        if (id === activeBranchId) {
+          marker.setAttribute('opacity', '1');
+          marker.querySelector('circle:nth-child(2)').setAttribute('r', '13');
+        } else if (activeBranchId) {
+          marker.setAttribute('opacity', '0.45');
+          marker.querySelector('circle:nth-child(2)').setAttribute('r', '10');
+        } else {
+          marker.setAttribute('opacity', '1');
+          marker.querySelector('circle:nth-child(2)').setAttribute('r', '10');
+        }
+      });
+    }
+
+    // =========================================================================
+    // 4. CAMERA PAN & ZOOM (SMOOTH FLY-TO)
+    // =========================================================================
+    function applyCameraTransform(animate = true) {
+      cameraGroup.style.transition = animate ? 'transform 680ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none';
+      const { x, y, scale } = state.camera;
+      cameraGroup.setAttribute('transform', `translate(${x}, ${y}) scale(${scale})`);
+    }
+
+    function flyToPoint(worldX, worldY, targetScale = 1.45) {
+      const svg = document.getElementById('baghdad-map');
+      const rect = svg.getBoundingClientRect();
+      const viewW = 1400;
+      const viewH = 920;
+
+      // Offset slightly away from right rail on desktop
+      const railOffset = window.innerWidth >= 768 && !state.railCollapsed ? 90 : 0;
+      const centerX = viewW / 2 - railOffset;
+      const centerY = viewH / 2;
+
+      state.camera.scale = Math.max(0.85, Math.min(2.4, targetScale));
+      state.camera.x = centerX - worldX * state.camera.scale;
+      state.camera.y = centerY - worldY * state.camera.scale;
+      applyCameraTransform(true);
+    }
+
+    function resetCamera() {
+      state.camera = { x: 0, y: 0, scale: 1 };
+      applyCameraTransform(true);
+    }
+
+    // Pointer drag pan
+    const mapSvg = document.getElementById('baghdad-map');
+    mapSvg.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.zone-shape, .branch-marker')) return;
+      state.isDragging = true;
+      state.pointerMoved = false;
+      state.dragStart = { x: e.clientX - state.camera.x, y: e.clientY - state.camera.y };
+      mapSvg.classList.add('dragging');
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!state.isDragging) return;
+      const nx = e.clientX - state.dragStart.x;
+      const ny = e.clientY - state.dragStart.y;
+      if (Math.hypot(nx - state.camera.x, ny - state.camera.y) > 4) {
+        state.pointerMoved = true;
+      }
+      state.camera.x = nx;
+      state.camera.y = ny;
+      applyCameraTransform(false);
+    });
+
+    window.addEventListener('pointerup', () => {
+      state.isDragging = false;
+      mapSvg.classList.remove('dragging');
+    });
+
+    // Wheel zoom
+    mapSvg.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 1.15 : 0.87;
+      state.camera.scale = Math.max(0.75, Math.min(2.5, state.camera.scale * delta));
+      applyCameraTransform(true);
+    }, { passive: false });
+
+    document.getElementById('zoom-in-btn').addEventListener('click', () => {
+      state.camera.scale = Math.min(2.5, state.camera.scale * 1.22);
+      applyCameraTransform(true);
+    });
+    document.getElementById('zoom-out-btn').addEventListener('click', () => {
+      state.camera.scale = Math.max(0.75, state.camera.scale * 0.82);
+      applyCameraTransform(true);
+    });
+    document.getElementById('zoom-reset-btn').addEventListener('click', resetCamera);
+    document.getElementById('reset-view-btn').addEventListener('click', () => {
+      state.selectedBranchId = null;
+      state.selectedAreaId = null;
+      hideAreaCard();
+      resetCamera();
+      renderBranchLists();
+      syncMapVisuals();
+    });
+
+    // =========================================================================
+    // 5. SELECTION & AREA CARD
+    // =========================================================================
+    const areaCard = document.getElementById('area-card');
+
+    function selectBranch(branchId, shouldFly = true) {
+      const branch = getBranchById(branchId);
+      if (!branch) return;
+      state.selectedBranchId = branchId;
+      renderBranchLists();
+      syncMapVisuals();
+      if (shouldFly) {
+        flyToPoint(branch.x, branch.y, 1.42);
+      }
+    }
+
+    function selectArea(areaId) {
+      const area = AREAS_RUNTIME.find(a => a.id === areaId);
+      if (!area) return;
+      state.selectedAreaId = area.id;
+      state.selectedBranchId = area.branchId;
+
+      const branch = getBranchById(area.branchId);
+      const tier = getPriceTier(area.price);
+
+      document.getElementById('card-area-name').textContent = area.name;
+      document.getElementById('card-branch-name').textContent = branch ? branch.name : '';
+      document.getElementById('card-price').textContent = formatIQD(area.price);
+      document.getElementById('card-price').className = `text-base font-bold mt-0.5 ${tier.textClass}`;
+      document.getElementById('card-eta').textContent = area.eta;
+      document.getElementById('card-notes').textContent = area.notes;
+
+      const badge = document.getElementById('card-status-badge');
+      badge.textContent = area.status;
+      badge.className = `text-[11px] font-medium px-2.5 py-0.5 rounded-full border ${getStatusStyle(area.status)}`;
+
+      areaCard.classList.remove('hidden');
+      areaCard.classList.remove('card-enter');
+      void areaCard.offsetWidth;
+      areaCard.classList.add('card-enter');
+
+      const centroid = getPolygonCentroid(area.points);
+      flyToPoint(centroid.x, centroid.y, 1.55);
+
+      renderBranchLists();
+      syncMapVisuals();
+    }
+
+    function hideAreaCard() {
+      areaCard.classList.add('hidden');
+    }
+
+    document.getElementById('close-card-btn').addEventListener('click', () => {
+      state.selectedAreaId = null;
+      hideAreaCard();
+      syncMapVisuals();
+    });
+
+    document.getElementById('card-branch-btn').addEventListener('click', () => {
+      if (state.selectedBranchId) {
+        selectBranch(state.selectedBranchId, true);
+      }
+    });
+
+    // =========================================================================
+    // 6. BRANCH LISTS (DESKTOP RAIL & MOBILE PILLS)
+    // =========================================================================
+    function renderBranchLists() {
+      const desktopList = document.getElementById('branch-list-desktop');
+      const mobileList = document.getElementById('branch-list-mobile');
+
+      desktopList.innerHTML = '';
+      mobileList.innerHTML = '';
+
+      BRANCHES_RUNTIME.forEach((b, idx) => {
+        const active = state.selectedBranchId === b.id;
+        const zoneCount = AREAS_RUNTIME.filter(a => a.branchId === b.id).length;
+        const dotColor = b.status === 'متاح' ? 'bg-[#34D399]' : b.status === 'مزدحم' ? 'bg-[#FBBF24]' : 'bg-[#E07A5F]';
+
+        // Desktop item
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `w-full text-right px-3 py-2.5 rounded-2xl flex items-center justify-between transition duration-300 ${
+          active
+            ? 'bg-[#C8A96A]/18 border border-[#C8A96A]/45 text-white'
+            : 'hover:bg-white/[0.05] border border-transparent text-neutral-300'
+        }`;
+        btn.innerHTML = `
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="text-[11px] font-mono text-neutral-500 w-4">${String(idx + 1).padStart(2, '0')}</span>
+            <span class="w-2 h-2 rounded-full shrink-0 ${dotColor}"></span>
+            <div class="rail-content truncate">
+              <div class="text-xs font-semibold truncate">${b.name.replace('فرع ', '')}</div>
+              <div class="text-[10px] text-neutral-500">${b.side} · ${zoneCount} مناطق</div>
+            </div>
+          </div>
+          ${active ? '<span class="w-1.5 h-1.5 rounded-full bg-[#D4AF37] shrink-0"></span>' : ''}
+        `;
+        btn.addEventListener('click', () => selectBranch(b.id, true));
+        desktopList.appendChild(btn);
+
+        // Mobile pill
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.className = `shrink-0 glass-panel rounded-full px-3.5 py-2 text-xs font-medium flex items-center gap-2 transition ${
+          active ? 'border-[#C8A96A] text-[#E7D5AE]' : 'text-neutral-200'
+        }`;
+        pill.innerHTML = `<span class="w-2 h-2 rounded-full ${dotColor}"></span>${b.name.replace('فرع ', '')}`;
+        pill.addEventListener('click', () => selectBranch(b.id, true));
+        mobileList.appendChild(pill);
+      });
+    }
+
+    // Rail collapse toggle
+    const desktopRail = document.getElementById('desktop-rail');
+    const mapControls = document.getElementById('map-controls');
+    const railChevron = document.getElementById('rail-chevron');
+
+    document.getElementById('toggle-rail-btn').addEventListener('click', () => {
+      state.railCollapsed = !state.railCollapsed;
+      if (state.railCollapsed) {
+        desktopRail.classList.remove('w-[264px]');
+        desktopRail.classList.add('w-[68px]');
+        desktopRail.querySelectorAll('.rail-content').forEach(el => el.classList.add('hidden'));
+        mapControls.classList.remove('right-[294px]');
+        mapControls.classList.add('right-[98px]');
+        railChevron.classList.add('rotate-180');
+      } else {
+        desktopRail.classList.remove('w-[68px]');
+        desktopRail.classList.add('w-[264px]');
+        desktopRail.querySelectorAll('.rail-content').forEach(el => el.classList.remove('hidden'));
+        mapControls.classList.remove('right-[98px]');
+        mapControls.classList.add('right-[294px]');
+        railChevron.classList.remove('rotate-180');
+      }
+    });
+
+    document.getElementById('show-all-zones-btn').addEventListener('click', () => {
+      state.selectedBranchId = null;
+      state.selectedAreaId = null;
+      state.tierFilter = 'all';
+      document.querySelectorAll('.tier-pill').forEach(btn => {
+        const isAll = btn.getAttribute('data-tier') === 'all';
+        btn.className = isAll
+          ? 'tier-pill px-2.5 py-1 rounded-xl bg-[#C8A96A]/20 text-[#E7D5AE] border border-[#C8A96A]/40 transition'
+          : 'tier-pill px-2.5 py-1 rounded-xl hover:bg-white/10 flex items-center gap-1.5 transition';
+      });
+      hideAreaCard();
+      resetCamera();
+      renderBranchLists();
+      syncMapVisuals();
+    });
+
+    // Price tier filter pills
+    document.querySelectorAll('.tier-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const tier = btn.getAttribute('data-tier');
+        state.tierFilter = tier;
+        document.querySelectorAll('.tier-pill').forEach(b => {
+          const active = b.getAttribute('data-tier') === tier;
+          b.className = active
+            ? 'tier-pill px-2.5 py-1 rounded-xl bg-[#C8A96A]/20 text-[#E7D5AE] border border-[#C8A96A]/40 flex items-center gap-1.5 transition'
+            : 'tier-pill px-2.5 py-1 rounded-xl hover:bg-white/10 flex items-center gap-1.5 transition';
+        });
+        syncMapVisuals();
+      });
+    });
+
+    // =========================================================================
+    // 7. INSTANT SEARCH
+    // =========================================================================
+    const searchInput = document.getElementById('search-input');
+    const searchResults = document.getElementById('search-results');
+    const clearSearchBtn = document.getElementById('clear-search-btn');
+    const searchSubmitBtn = document.getElementById('search-submit-btn');
+
+    function executeSearch() {
+      const q = searchInput.value.trim();
+      if (!q) {
+        searchInput.focus();
+        return;
+      }
+
+      // Prefer exact area match first, then partial area match, then branch match
+      const exactArea = AREAS_RUNTIME.find(a => a.name.trim() === q);
+      const matchedArea = exactArea || AREAS_RUNTIME.find(a => a.name.includes(q));
+      const matchedBranch = BRANCHES_RUNTIME.find(b => b.name.includes(q) || b.side.includes(q));
+
+      if (matchedArea) {
+        selectArea(matchedArea.id);
+        searchResults.classList.add('hidden');
+      } else if (matchedBranch) {
+        selectBranch(matchedBranch.id, true);
+        searchResults.classList.add('hidden');
+      } else {
+        searchResults.innerHTML = '<div class="px-4 py-3 text-xs text-neutral-400 text-center">لم يتم العثور على منطقة بهذا الاسم</div>';
+        searchResults.classList.remove('hidden');
+      }
+    }
+
+    function updateSearch() {
+      const q = searchInput.value.trim();
+      clearSearchBtn.classList.toggle('hidden', q.length === 0);
+
+      if (!q) {
+        searchResults.classList.add('hidden');
+        searchResults.innerHTML = '';
+        return;
+      }
+
+      const matchedBranches = BRANCHES_RUNTIME.filter(b => b.name.includes(q) || b.side.includes(q));
+      const matchedAreas = AREAS_RUNTIME.filter(a => a.name.includes(q));
+
+      if (!matchedBranches.length && !matchedAreas.length) {
+        searchResults.innerHTML = '<div class="px-4 py-3 text-xs text-neutral-400 text-center">لا توجد نتائج مطابقة</div>';
+        searchResults.classList.remove('hidden');
+        return;
+      }
+
+      let html = '';
+      matchedBranches.forEach(b => {
+        html += `
+          <button type="button" data-search-branch="${b.id}" class="w-full text-right px-3.5 py-2.5 rounded-xl hover:bg-white/[0.06] flex items-center justify-between transition">
+            <span class="text-xs font-semibold text-[#E7D5AE]">${b.name}</span>
+            <span class="text-[10px] text-neutral-400">فرع · ${b.side}</span>
+          </button>
+        `;
+      });
+
+      matchedAreas.forEach(a => {
+        const tier = getPriceTier(a.price);
+        const branch = getBranchById(a.branchId);
+        html += `
+          <button type="button" data-search-area="${a.id}" class="w-full text-right px-3.5 py-2.5 rounded-xl hover:bg-white/[0.06] flex items-center justify-between transition">
+            <div>
+              <div class="text-xs font-semibold text-white">${a.name}</div>
+              <div class="text-[10px] text-neutral-400">${branch ? branch.name : ''}</div>
+            </div>
+            <span class="text-xs font-bold ${tier.textClass}">${formatIQD(a.price)}</span>
+          </button>
+        `;
+      });
+
+      searchResults.innerHTML = html;
+      searchResults.classList.remove('hidden');
+
+      searchResults.querySelectorAll('[data-search-branch]').forEach(el => {
+        el.addEventListener('click', () => {
+          selectBranch(el.getAttribute('data-search-branch'), true);
+          searchResults.classList.add('hidden');
+        });
+      });
+
+      searchResults.querySelectorAll('[data-search-area]').forEach(el => {
+        el.addEventListener('click', () => {
+          selectArea(el.getAttribute('data-search-area'));
+          searchResults.classList.add('hidden');
+        });
+      });
+    }
+
+    searchInput.addEventListener('input', updateSearch);
+    searchInput.addEventListener('focus', updateSearch);
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        executeSearch();
+      }
+    });
+    searchSubmitBtn.addEventListener('click', executeSearch);
+    clearSearchBtn.addEventListener('click', () => {
+      searchInput.value = '';
+      updateSearch();
+      searchInput.focus();
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('header')) {
+        searchResults.classList.add('hidden');
+      }
+    });
+
+    // =========================================================================
+    // 8. INIT
+    // =========================================================================
+    // 8. DEDICATED SEARCH VIEW (FULL-SCREEN WINDOW)
+    // =========================================================================
+    const searchViewModal = document.getElementById('search-view-modal');
+    const openSearchViewBtn = document.getElementById('open-search-view-btn');
+    const closeSearchViewBtn = document.getElementById('close-search-view-btn');
+    const dedicatedSearchInput = document.getElementById('dedicated-search-input');
+    const dedicatedSearchBtn = document.getElementById('dedicated-search-btn');
+    const dedicatedSearchResults = document.getElementById('dedicated-search-results');
+
+    function estimateDistanceKm(price) {
+      if (price === 0) return 'أقل من 1 كم';
+      if (price <= 1000) return '1.2 – 2.5 كم';
+      if (price <= 1500) return '2.5 – 4.0 كم';
+      if (price <= 2000) return '4.0 – 6.5 كم';
+      return '6.5 – 10.0 كم';
+    }
+
+    function openSearchView(prefill = '') {
+      searchResults.classList.add('hidden');
+      searchViewModal.classList.remove('hidden');
+      if (prefill) {
+        dedicatedSearchInput.value = prefill;
+        renderDedicatedResults();
+      } else if (!dedicatedSearchInput.value.trim()) {
+        dedicatedSearchResults.innerHTML = `
+          <div class="glass-subtle rounded-3xl p-8 text-center text-neutral-400 text-sm">
+            ابدأ بكتابة اسم المنطقة في الخانة أعلاه لعرض السعر، الفرع المسؤول، المسافة ووقت التوصيل.
+          </div>
+        `;
+      }
+      setTimeout(() => dedicatedSearchInput.focus(), 60);
+    }
+
+    function closeSearchView() {
+      searchViewModal.classList.add('hidden');
+    }
+
+    function renderDedicatedResults() {
+      const q = dedicatedSearchInput.value.trim();
+      if (!q) {
+        dedicatedSearchResults.innerHTML = `
+          <div class="glass-subtle rounded-3xl p-8 text-center text-neutral-400 text-sm">
+            يرجى كتابة اسم المنطقة أولاً.
+          </div>
+        `;
+        return;
+      }
+
+      const matches = AREAS_RUNTIME.filter(a => {
+        const branch = getBranchById(a.branchId);
+        return a.name.includes(q) || (branch && branch.name.includes(q));
+      });
+
+      if (!matches.length) {
+        dedicatedSearchResults.innerHTML = `
+          <div class="glass-subtle rounded-3xl p-8 text-center text-neutral-400 text-sm">
+            لم يتم العثور على منطقة مطابقة لـ "<span class="text-white font-semibold">${q}</span>".
+          </div>
+        `;
+        return;
+      }
+
+      dedicatedSearchResults.innerHTML = matches.slice(0, 20).map(area => {
+        const branch = getBranchById(area.branchId);
+        const tier = getPriceTier(area.price);
+        const distance = estimateDistanceKm(area.price);
+        return `
+          <div class="glass-panel rounded-3xl p-5 card-enter border border-white/[0.08] hover:border-[#C8A96A]/40 transition">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div class="flex items-center gap-2">
+                  <h3 class="text-base sm:text-lg font-bold text-white">${area.name}</h3>
+                  <span class="text-[11px] font-medium px-2.5 py-0.5 rounded-full border ${getStatusStyle(area.status)}">${area.status}</span>
+                </div>
+                <p class="text-xs text-[#C8A96A] mt-1">${branch ? branch.name : ''} · ${branch ? branch.side : ''}</p>
+              </div>
+              <button
+                type="button"
+                data-locate-area="${area.id}"
+                class="px-3.5 py-1.5 rounded-xl text-xs font-medium bg-white/[0.06] hover:bg-[#C8A96A]/20 text-[#E7D5AE] border border-white/10 transition"
+              >
+                عرض على الخريطة
+              </button>
+            </div>
+
+            <div class="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div class="glass-subtle rounded-2xl p-3">
+                <div class="text-[11px] text-neutral-400">سعر التوصيل</div>
+                <div class="text-sm sm:text-base font-bold mt-0.5 ${tier.textClass}">${formatIQD(area.price)}</div>
+              </div>
+              <div class="glass-subtle rounded-2xl p-3">
+                <div class="text-[11px] text-neutral-400">الفرع المسؤول</div>
+                <div class="text-sm font-semibold text-white mt-0.5 truncate">${branch ? branch.name.replace('فرع ', '') : '-'}</div>
+              </div>
+              <div class="glass-subtle rounded-2xl p-3">
+                <div class="text-[11px] text-neutral-400">المسافة التقديرية</div>
+                <div class="text-sm font-semibold text-neutral-100 mt-0.5">${distance}</div>
+              </div>
+              <div class="glass-subtle rounded-2xl p-3">
+                <div class="text-[11px] text-neutral-400">وقت التوصيل</div>
+                <div class="text-sm font-semibold text-neutral-100 mt-0.5">${area.eta}</div>
+              </div>
+            </div>
+
+            <div class="mt-3 text-xs text-neutral-300 glass-subtle rounded-2xl px-3.5 py-2.5">
+              <span class="text-neutral-400">ملاحظات:</span> ${area.notes}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      dedicatedSearchResults.querySelectorAll('[data-locate-area]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const areaId = btn.getAttribute('data-locate-area');
+          closeSearchView();
+          selectArea(areaId);
+        });
+      });
+    }
+
+    if (openSearchViewBtn) {
+      openSearchViewBtn.addEventListener('click', () => openSearchView(searchInput.value.trim()));
+    }
+    closeSearchViewBtn.addEventListener('click', closeSearchView);
+    dedicatedSearchBtn.addEventListener('click', renderDedicatedResults);
+    dedicatedSearchInput.addEventListener('input', renderDedicatedResults);
+    dedicatedSearchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        renderDedicatedResults();
+      }
+      if (e.key === 'Escape') {
+        closeSearchView();
+      }
+    });
+
+    // =========================================================================
+    // 9. INIT
+    // =========================================================================
+    (async function initApp() {
+      await loadFromSupabase();
+      renderMapElements();
+      renderBranchLists();
+    })();
+  </script>
+</body>
+</html>
